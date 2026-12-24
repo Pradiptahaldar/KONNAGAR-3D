@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#101820" />
+    <title>Konnagar 3D — Explore Your City</title>
+  </head>
+  <body>
+    <div id="game">
+      <div class="hud">
+        <div class="brand">KONNAGAR <span>3D</span></div>
+        <div class="location">PROTOTYPE DISTRICT · NOT TO SCALE</div>
+      </div>
+      <div class="help" id="help">WASD / Arrow keys to move · Drag to look · Shift to run</div>
+      <div class="crosshair" aria-hidden="true"></div>
+      <div class="joystick" id="joystick" aria-label="Touch movement control">
+        <div class="stick" id="stick"></div>
+      </div>
+      <div class="look-hint">DRAG TO LOOK</div>
+      <div class="loading" id="loading">Building the world…</div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
