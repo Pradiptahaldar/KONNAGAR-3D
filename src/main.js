@@ -1,3 +1,4 @@
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
 import './style.css';
 
@@ -114,16 +115,91 @@ for (let z = -55; z <= 55; z += 22) {
   box(.8, .09, .18, mats.yellow, -6.2, 4.25, z, false);
 }
 
-// Player placeholder: capsule-like body with a visible head.
+// Player character
 const player = new THREE.Group();
-const bodyMat = new THREE.MeshStandardMaterial({ color: 0x315c76, roughness: .8 });
-const skinMat = new THREE.MeshStandardMaterial({ color: 0xc58d68, roughness: .9 });
-const torso = new THREE.Mesh(new THREE.CapsuleGeometry(.34, .72, 4, 8), bodyMat);
-torso.position.y = .9; torso.castShadow = true; player.add(torso);
-const head = new THREE.Mesh(new THREE.SphereGeometry(.25, 12, 10), skinMat);
-head.position.y = 1.62; head.castShadow = true; player.add(head);
 player.position.set(0, 0, 8);
 scene.add(player);
+
+// Character loader
+const loader = new GLTFLoader();
+
+let characterMixer = null;
+let characterActions = {};
+let currentCharacterAction = null;
+let characterReady = false;
+
+loader.load(
+  '/assets/characters/male_character.glb',
+
+  (gltf) => {
+    const character = gltf.scene;
+
+    // Enable shadows
+    character.traverse((child) => {
+      if (child.isMesh) {
+        child.castShadow = true;
+        child.receiveShadow = true;
+      }
+    });
+
+    // Normalize character height
+    const initialBox = new THREE.Box3().setFromObject(character);
+    const initialSize = new THREE.Vector3();
+    initialBox.getSize(initialSize);
+
+    const targetHeight = 1.8;
+    const scale = targetHeight / initialSize.y;
+
+    character.scale.setScalar(scale);
+
+    // Place character on the ground and center it
+    const scaledBox = new THREE.Box3().setFromObject(character);
+    const center = new THREE.Vector3();
+    scaledBox.getCenter(center);
+
+    character.position.x -= center.x;
+    character.position.z -= center.z;
+    character.position.y -= scaledBox.min.y;
+
+    player.add(character);
+
+    // Animation setup
+    if (gltf.animations.length > 0) {
+      characterMixer = new THREE.AnimationMixer(character);
+
+      console.log(
+        'Available character animations:',
+        gltf.animations.map((clip) => clip.name)
+      );
+
+      for (const clip of gltf.animations) {
+        const name = clip.name.toLowerCase();
+
+        if (/idle|stand|breath/.test(name)) {
+          characterActions.idle = characterMixer.clipAction(clip);
+        } else if (/walk/.test(name)) {
+          characterActions.walk = characterMixer.clipAction(clip);
+        } else if (/run|sprint/.test(name)) {
+          characterActions.run = characterMixer.clipAction(clip);
+        }
+      }
+
+      if (characterActions.idle) {
+        currentCharacterAction = characterActions.idle;
+        currentCharacterAction.play();
+      }
+    }
+
+    characterReady = true;
+    console.log('Male character loaded successfully.');
+  },
+
+  undefined,
+
+  (error) => {
+    console.error('Failed to load male character:', error);
+  }
+);
 
 // Camera and movement.
 let yaw = 0;
@@ -144,7 +220,12 @@ addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
 renderer.domElement.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse') { dragging = true; lastX = e.clientX; lastY = e.clientY; renderer.domElement.setPointerCapture(e.pointerId); }
+  if (e.pointerType === 'mouse' && e.button === 0) {
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    renderer.domElement.setPointerCapture(e.pointerId);
+  }
 });
 renderer.domElement.addEventListener('pointermove', e => {
   if (!dragging) return;
@@ -152,7 +233,11 @@ renderer.domElement.addEventListener('pointermove', e => {
   pitch = THREE.MathUtils.clamp(pitch + (e.clientY - lastY) * .003, -.05, .65);
   lastX = e.clientX; lastY = e.clientY;
 });
-renderer.domElement.addEventListener('pointerup', () => dragging = false);
+renderer.domElement.addEventListener('pointerup', e => {
+  if (e.pointerType === 'mouse') {
+    dragging = false;
+  }
+});
 renderer.domElement.addEventListener('pointercancel', () => dragging = false);
 
 // Touch look: drag on the right half of the screen.
@@ -199,7 +284,12 @@ function blockedAt(pos) {
 
 function animate() {
   requestAnimationFrame(animate);
+
   const dt = Math.min(clock.getDelta(), .04);
+
+  if (characterMixer) {
+    characterMixer.update(dt);
+  }
   const inputX = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + joystickX;
   const inputZ = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) + joystickY;
   running = keys.has('ShiftLeft') || keys.has('ShiftRight');
@@ -209,6 +299,20 @@ function animate() {
   velocity.addScaledVector(right, inputX);
   velocity.addScaledVector(forward, -inputZ);
   if (velocity.lengthSq() > 1) velocity.normalize();
+  // Character animation state
+  let nextAction = characterActions.idle;
+
+  if (velocity.lengthSq() > 0.01) {
+    nextAction = running
+      ? (characterActions.run || characterActions.walk || characterActions.idle)
+      : (characterActions.walk || characterActions.idle);
+  }
+
+  if (nextAction && nextAction !== currentCharacterAction) {
+    currentCharacterAction?.fadeOut(0.2);
+    nextAction.reset().fadeIn(0.2).play();
+    currentCharacterAction = nextAction;
+  }
   const speed = running ? 8.2 : 4.4;
   const next = player.position.clone().addScaledVector(velocity, speed * dt);
   next.x = THREE.MathUtils.clamp(next.x, -5.7, 5.7);
